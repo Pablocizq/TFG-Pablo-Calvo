@@ -27,12 +27,16 @@ body {
 .perfil-btn {
     background: none;
     border: none;
+    color: inherit;
+    font-family: inherit;
     font-size: 1.5rem;
+    font-weight: 600;
     cursor: pointer;
     position: absolute;
     right: 1.5rem;
     top: 50%;
     transform: translateY(-50%);
+    text-decoration: none;
 }
 
 /* HOME button positioning: left side of header, vertically centered */
@@ -42,12 +46,14 @@ body {
     top: 50%;
     transform: translateY(-50%);
     text-decoration: none;
-    font-size: 1.2rem;
+    font-size: 1.3rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
+    min-width: 36px;
+    width: auto;
     height: 36px;
+    padding: 0 0.5rem;
     border-radius: 8px;
     background: transparent;
     color: inherit;
@@ -254,4 +260,207 @@ body {
     text-decoration: none;
     font-size: 20px;
     margin-right: 12px;
+}
+
+.acciones-edicion {
+    box-sizing: border-box;
+    display: flex;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    position: absolute;
+    top: 1rem;
+    left: calc(50% + 466px);
+}
+
+.contenedor-edicion {
+    box-sizing: border-box;
+    position: relative;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    max-width: 1200px;
+    margin-top: 0;
+    margin-right: auto;
+    margin-left: auto;
+}
+
+.contenedor-edicion .formulario {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 900px;
+}
+
+.ckan-modal-overlay {
+    box-sizing: border-box;
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(15, 23, 42, 0.5);
+}
+
+.ckan-modal {
+    box-sizing: border-box;
+    width: min(90vw, 500px);
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 2rem;
+    border-radius: 14px;
+    background-color: #ffffff;
+    color: #222;
+    font-family: 'Inter', sans-serif;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+
+.ckan-modal *,
+.ckan-modal button,
+.ckan-modal input,
+.ckan-modal select,
+.ckan-modal textarea {
+    box-sizing: border-box;
+    font-family: inherit;
+}
+
+.ckan-modal h2 {
+    margin: 0 0 1.5rem;
+    font-size: 1.4rem;
+}
+
+.ckan-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-bottom: 1rem;
+}
+
+.ckan-field label {
+    font-weight: 600;
+}
+
+.ckan-input {
+    width: 100%;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background-color: #ffffff;
+    color: #222;
+    font-size: 0.95rem;
+}
+
+.ckan-input:focus {
+    outline: none;
+    border-color: #3b82f6;
+}
+
+.ckan-org-action {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 1rem;
+}
+
+.ckan-link-btn {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #2563eb;
+    font-size: 0.95rem;
+    cursor: pointer;
+}
+
+.ckan-link-btn:hover {
+    text-decoration: underline;
+}
+
+.ckan-org-form {
+    display: none;
+    margin-bottom: 1rem;
+    padding: 1rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background-color: #f8fafc;
+}
+
+.ckan-org-form h3 {
+    margin: 0 0 1rem;
+    font-size: 1.05rem;
+}
+
+.ckan-org-form-actions,
+.ckan-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.75rem;
+}
+
+.ckan-modal-actions {
+    margin-top: 1.5rem;
+}
+
+.ckan-button {
+    padding: 0.7rem 1rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ckan-button--primary {
+    background-color: #3b82f6;
+    color: #ffffff;
+}
+
+.ckan-button--primary:hover {
+    background-color: #2563eb;
+}
+
+.ckan-button--secondary {
+    border-color: #d1d5db;
+    background-color: #f1f5f9;
+    color: #334155;
+}
+
+.ckan-button--secondary:hover {
+    background-color: #e2e8f0;
+}
+
+.ckan-status {
+    min-height: 1.4rem;
+    margin-top: 1rem;
+    text-align: center;
+}
+
+.ckan-status--loading {
+    color: #1d4ed8;
+}
+
+.ckan-status--success {
+    color: #047857;
+}
+
+.ckan-status--error {
+    color: #b91c1c;
+}
+
+@media (max-width: 1300px) {
+    .contenedor-edicion {
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .acciones-edicion {
+        position: static;
+        align-self: flex-end;
+        margin-top: 1rem;
+    }
+}
+
+@media (max-width: 600px) {
+    .ckan-modal {
+        padding: 1.5rem;
+    }
 }

@@ -12,9 +12,9 @@
 
 <body>
     <header class="header">
-        <a href="{% url 'inicio' %}" class="home-btn" title="Inicio">🏠</a>
+        <a href="{% url 'inicio' %}" class="home-btn" title="Volver al menú" aria-label="Volver al menú">🏠</a>
         <h1>Visualizando conjunto {{ conjunto.nombre}}</h1>
-        <button class="perfil-btn">👤</button>
+        <a href="{% url 'perfil_usuario' %}" class="perfil-btn" title="Mi perfil" aria-label="Ir al perfil">👤</a>
     </header>
 
     <main class="contenedor">

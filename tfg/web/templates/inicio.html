@@ -6,14 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tus conjuntos de datos</title>
     {% load static %}
-    <link rel="stylesheet" href="{% static 'web/css/inicio.css' %}?v=20260111">
+    <link rel="stylesheet" href="{% static 'web/css/inicio.css' %}?v=botones-alineados-1">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 </head>
 
 <body>
     <header class="header">
         <h1>Tus conjuntos de datos</h1>
-        <button class="perfil-btn" title="Mi perfil ({{ user_name }})" onclick="goToProfile()">👤</button>
+        <a href="{% url 'perfil_usuario' %}" class="perfil-btn" title="Mi perfil ({{ user_name }})" aria-label="Ir al perfil">👤</a>
     </header>
 
     <main class="contenedor">
@@ -29,8 +29,7 @@
                         data-url="{% url 'visualizar' conjunto.id_dataset %}">Visualizar</button>
                     <button class="btn editar"
                         data-url="{% url 'editar_metadatos' conjunto.id_dataset %}">Metadatos</button>
-                    <form method="post" action="{% url 'dataset_delete' conjunto.id_dataset %}" class="delete-form"
-                        style="display:inline;">
+                    <form method="post" action="{% url 'dataset_delete' conjunto.id_dataset %}" class="delete-form">
                         {% csrf_token %}
                         <button type="submit" class="btn eliminar"
                             data-has-ckan="{% if conjunto.identificador %}true{% else %}false{% endif %}">Eliminar</button>
@@ -43,7 +42,7 @@
         </div>
     </main>
 
-    <button class="boton-flotante">+</button>
+    <button class="boton-flotante" data-url="{% url 'crear_conjunto' %}">+</button>
 
     <div id="deleteDatasetModal" class="modal" style="display:none;">
         <div class="modal-content">
@@ -68,7 +67,7 @@
 
                 <div class="modal-buttons"
                     style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1.5rem;">
-                    <button type="button" onclick="closeDeleteModal()" class="btn"
+                    <button type="button" data-action="close-delete-modal" class="btn"
                         style="background-color: #6b7280; color: white;">Cancelar</button>
                     <button type="submit" class="btn eliminar">Eliminar</button>
                 </div>
@@ -76,86 +75,7 @@
         </div>
     </div>
 
-    <script>
-        // Redirigir al pulsar el botón +
-        document.addEventListener('DOMContentLoaded', function () {
-            var btn = document.querySelector('.boton-flotante');
-            if (btn) {
-                btn.addEventListener('click', function () {
-                    window.location.href = "{% url 'crear_conjunto' %}";
-                });
-            }
-        });
-
-        // Manejo del modal de eliminación
-        document.addEventListener('DOMContentLoaded', function () {
-            // Interceptar envío de formularios de eliminación
-            document.querySelectorAll('.delete-form').forEach(function (form) {
-                form.addEventListener('submit', function (e) {
-                    e.preventDefault();
-
-                    var tarjeta = form.closest('.tarjeta');
-                    var nombre = tarjeta.querySelector('h2').textContent;
-                    var actionUrl = form.getAttribute('action');
-
-                    // Verificar si tiene CKAN ID (usando un atributo data que añadiremos al botón o form)
-                    // Como no podemos modificar fácilmente el loop sin ver todo el archivo, 
-                    // asumiremos que pasamos el dato en el botón submit
-                    var btnEliminar = form.querySelector('.eliminar');
-                    var hasCkan = btnEliminar.getAttribute('data-has-ckan') === 'true';
-
-                    openDeleteModal(nombre, actionUrl, hasCkan);
-                });
-            });
-        });
-
-        function openDeleteModal(name, actionUrl, hasCkan) {
-            document.getElementById('deleteDatasetName').textContent = name;
-            document.getElementById('deleteDatasetForm').action = actionUrl;
-
-            var ckanOption = document.getElementById('ckanOption');
-            ckanOption.style.display = hasCkan ? 'block' : 'none';
-            // Reset checkbox
-            if (ckanOption.querySelector('input')) {
-                ckanOption.querySelector('input').checked = false;
-            }
-
-            document.getElementById('deleteDatasetModal').style.display = 'flex';
-        }
-
-        function closeDeleteModal() {
-            document.getElementById('deleteDatasetModal').style.display = 'none';
-        }
-
-        // Cerrar modal al hacer clic fuera
-        window.onclick = function (event) {
-            var modal = document.getElementById('deleteDatasetModal');
-            if (event.target == modal) {
-                closeDeleteModal();
-            }
-        }
-
-        // Redirección para botones "Visualizar"
-        document.querySelectorAll('button.visualizar').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var url = btn.getAttribute('data-url');
-                if (url) window.location.href = url;
-            });
-        });
-
-        // Redirección para botones "Editar"
-        document.querySelectorAll('button.editar').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var url = btn.getAttribute('data-url');
-                if (url) window.location.href = url;
-            });
-        });
-
-        // Función para ir al perfil
-        function goToProfile() {
-            window.location.href = "{% url 'perfil_usuario' %}";
-        }
-    </script>
+    <script src="{% static 'web/js/inicio.js' %}"></script>
 </body>
 
 </html>

@@ -6,25 +6,36 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Inferir Metadatos</title>
     {% load static %}
-    <link rel="stylesheet" href="{% static 'web/css/inferir.css' %}?v=20251203">
+    <link rel="stylesheet" href="{% static 'web/css/inferir.css' %}?v=interfaz-unificada-3">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 </head>
 
 <body>
     <header class="header">
-        <a href="{% url 'inicio' %}" class="home-btn" title="Inicio">🏠</a>
+        <a href="{% url 'inicio' %}" class="home-btn" title="Volver al menú" aria-label="Volver al menú">🏠</a>
         <h1>Inferir metadatos automáticamente</h1>
-        <button class="perfil-btn">👤</button>
+        <a href="{% url 'perfil_usuario' %}" class="perfil-btn" title="Mi perfil" aria-label="Ir al perfil">👤</a>
     </header>
 
     <main class="contenedor">
         <section class="panel">
             <p class="intro">
-                Hemos detectado automáticamente las propiedades de tus datos y las hemos agrupado por tipo.
-                Selecciona las propiedades que quieres utilizar para generar cada metadato haciendo clic en ellas.
+                Asigna las propiedades detectadas a los metadatos que quieras generar.
+                Si no se detecta ninguna, puedes editar los prompts y solicitar una inferencia general del contenido.
             </p>
 
             <div id="alerta" class="alerta" hidden></div>
+
+            <div id="fallback-option" class="fallback-option" hidden>
+                <label>
+                    <input id="infer-without-properties" type="checkbox">
+                    Inferir todos los metadatos sin asignar propiedades
+                </label>
+                <p>
+                    La IA analizará el contenido de los datos recibidos, sin basarse en nombres de columnas o
+                    propiedades detectadas. Si no encuentra evidencias suficientes, se indicará como no disponible.
+                </p>
+            </div>
 
             <div class="properties-section">
                 <h2>Propiedades detectadas</h2>
@@ -35,7 +46,7 @@
 
             <div class="assignments-section">
                 <h2>Asignación a metadatos</h2>
-                <p class="section-desc">
+                <p id="assignments-description" class="section-desc">
                     Hemos pre-asignado algunas propiedades automáticamente. Haz clic en las propiedades de arriba
                     para añadir más, o usa el botón × para quitar las que no necesites.
                 </p>
@@ -47,15 +58,17 @@
             <div class="model-selector">
                 <label for="ai-model-select">Modelo de IA:</label>
                 <select id="ai-model-select" class="model-select">
-                    <option value="gemini-2.5-flash-lite" selected>Gemini 2.5 Flash Lite (Rápido)</option>
-                    <option value="gemini-2.5-flash">Gemini 2.5 Flash (Preciso)</option>
+                    <option value="gemini-3.5-flash-lite" selected>Gemini 3.5 Flash Lite</option>
+                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite</option>
+                    <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash Lite</option>
+                    <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
                 </select>
             </div>
 
             <div class="acciones">
                 <a class="btn secundario"
                     href="{% url 'metadatos' %}{% if query_params %}?{{ query_params }}{% endif %}">
-                    ⟵ Volver a metadatos
+                    Volver a metadatos
                 </a>
                 <button id="inferir-btn" class="btn primario" type="button" disabled>
                     Inferir metadatos
@@ -63,18 +76,15 @@
             </div>
 
             <div id="resultado-panel" class="resultado-panel" hidden>
-                <h3>Selección confirmada</h3>
+                <h3>Metadatos inferidos</h3>
                 <pre id="resultado-json"></pre>
-                <p class="nota">
-                    Próximamente esta selección se enviará automáticamente al servicio de IA.
-                </p>
             </div>
         </section>
     </main>
 
     {% load static %}
     {{ campos_inferencia|json_script:"campos-data" }}
-    <script src="{% static 'web/js/inferir.js' %}?v=20251203"></script>
+    <script src="{% static 'web/js/inferir.js' %}?v=interfaz-unificada-3"></script>
 </body>
 
 </html>

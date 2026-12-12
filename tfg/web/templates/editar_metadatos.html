@@ -6,20 +6,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Editar Metadatos</title>
     {% load static %}
-    <link rel="stylesheet" href="{% static 'web/css/metadatos.css' %}?v=20251110">
+    <link rel="stylesheet" href="{% static 'web/css/metadatos.css' %}?v=edicion-descarga-lateral-1">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 </head>
 
 <body>
     <header class="header">
-        <a href="{% url 'inicio' %}" class="home-btn" title="Inicio">🏠</a>
+        <a href="{% url 'inicio' %}" class="home-btn" title="Volver al menú" aria-label="Volver al menú">🏠</a>
         <h1>Editar Metadatos - {{ dataset.nombre }}</h1>
-        <button class="perfil-btn">👤</button>
+        <a href="{% url 'perfil_usuario' %}" class="perfil-btn" title="Mi perfil" aria-label="Ir al perfil">👤</a>
     </header>
 
-    <button type="button" id="descargar-turtle" class="descargar-turtle-btn">Descargar Turtle</button>
-
-    <main class="contenedor">
+    <main class="contenedor contenedor-edicion">
         <form class="formulario" method="post" action="{% url 'editar_metadatos' dataset.id_dataset %}">
             {% csrf_token %}
             <input type="hidden" name="metadata_content" id="metadata-content-field"
@@ -154,56 +152,21 @@
                 <button type="submit" class="btn guardar">GUARDAR CAMBIOS</button>
             </div>
         </form>
+
+        <div class="acciones-edicion">
+            {% if identificador %}
+            <a class="descargar-turtle-btn"
+                href="{% url 'descargar_dcat_ckan' dataset.id_dataset %}?download=1">
+                Descargar Turtle
+            </a>
+            {% else %}
+            <button type="button" id="descargar-turtle" class="descargar-turtle-btn"
+                data-url="{% url 'generar_turtle' %}">Descargar Turtle</button>
+            {% endif %}
+        </div>
     </main>
-    <script>
-        // Oculta notificaciones automáticamente tras 10s
-        (function () {
-            const nots = document.querySelectorAll('.notificacion');
-            if (!nots) return;
-            setTimeout(() => nots.forEach(n => n.style.display = 'none'), 10000);
-        })();
-
-        // Genera y descarga el archivo Turtle con los metadatos actuales
-        (function () {
-            const form = document.querySelector('.formulario');
-            const downloadBtn = document.getElementById('descargar-turtle');
-            if (!form || !downloadBtn) return;
-
-            downloadBtn.addEventListener('click', async function () {
-                const formData = new FormData(form);
-                const metadataField = document.getElementById('metadata-content-field');
-                if (metadataField) {
-                    formData.set('metadata_content', metadataField.value || '');
-                }
-
-                try {
-                    const response = await fetch("{% url 'generar_turtle' %}", {
-                        method: 'POST',
-                        body: formData,
-                    });
-
-                    if (!response.ok) {
-                        const errorText = await response.text();
-                        throw new Error(errorText || 'Error al generar el archivo Turtle.');
-                    }
-
-                    const blob = await response.blob();
-                    const url = window.URL.createObjectURL(blob);
-                    const enlace = document.createElement('a');
-                    const baseName = formData.get('identificador') || formData.get('name') || 'metadatos';
-                    enlace.href = url;
-                    enlace.download = `${baseName || 'metadatos'}.ttl`;
-                    document.body.appendChild(enlace);
-                    enlace.click();
-                    enlace.remove();
-                    window.URL.revokeObjectURL(url);
-                } catch (err) {
-                    alert('No se pudo generar el archivo Turtle: ' + err.message);
-                }
-            });
-        })();
-    </script>
-    <script src="{% static 'web/js/ckan_integration.js' %}"></script>
+    <script src="{% static 'web/js/editar_metadatos.js' %}"></script>
+    <script src="{% static 'web/js/ckan_integration.js' %}?v=create-vs-update-2"></script>
 </body>
 
 </html>

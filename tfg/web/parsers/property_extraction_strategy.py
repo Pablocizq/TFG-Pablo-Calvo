@@ -5,6 +5,8 @@ import csv
 import json
 from io import StringIO
 from datetime import datetime
+from rdflib import BNode, Graph, Literal
+from rdflib.namespace import split_uri
 
 
 class PropertyInfo: 
@@ -44,10 +46,14 @@ class PropertyExtractionStrategy(ABC):
         
         # For lists and dicts, detect based on structure
         if isinstance(value, list):
-            if value and isinstance(value[0], (int, float)):
-                return PropertyInfo.DATA_TYPE_NUMERIC
-            elif value and len(value) == 2 and all(isinstance(v, (int, float)) for v in value):
+            numeric_values = all(
+                isinstance(item, (int, float)) and not isinstance(item, bool)
+                for item in value
+            )
+            if len(value) == 2 and numeric_values:
                 return PropertyInfo.DATA_TYPE_COORDINATES
+            if value and numeric_values:
+                return PropertyInfo.DATA_TYPE_NUMERIC
             return PropertyInfo.DATA_TYPE_TEXT
         
         if isinstance(value, dict):
@@ -69,10 +75,25 @@ class PropertyExtractionStrategy(ABC):
             return PropertyInfo.DATA_TYPE_DATE
         
         return PropertyInfo.DATA_TYPE_TEXT
+
+    def _detect_type_from_samples(self, values: List[Any]) -> str:
+        detected_types = set()
+        for value in values:
+            if value is None or (isinstance(value, str) and not value.strip()):
+                continue
+            if isinstance(value, (list, dict)) and not value:
+                continue
+            detected_types.add(self._detect_type(value))
+
+        return (
+            detected_types.pop()
+            if len(detected_types) == 1
+            else PropertyInfo.DATA_TYPE_TEXT
+        )
     
     def _is_boolean(self, value: str) -> bool:
         value_lower = value.lower()
-        return value_lower in ['true', 'false', 'yes', 'no', '0', '1', 'si', 'sí']
+        return value_lower in ['true', 'false', 'yes', 'no', 'si', 'sí']
     
     def _is_numeric(self, value: str) -> bool:
         numeric_pattern = r'^-?\d+\.?\d*([eE][-+]?\d+)?$'
@@ -124,206 +145,162 @@ class PropertyExtractionStrategy(ABC):
 
 
 class CSVExtractionStrategy(PropertyExtractionStrategy):
+    MAX_SAMPLE_ROWS = 100
+    DELIMITERS = (',', ';', '\t', '|')
     
     def extract_properties(self, content: str) -> List[PropertyInfo]:
-        try:
-            lines = content.split('\n')
-            if len(lines) < 2:
-                return []
-            
-            # Auto-detect delimiter using csv.Sniffer
-            sample = '\n'.join(lines[:5])  # Use first 5 lines for detection
-            try:
-                sniffer = csv.Sniffer()
-                dialect = sniffer.sniff(sample, delimiters=',;\t|')
-                delimiter = dialect.delimiter
-            except csv.Error:
-                # Fallback: try common delimiters manually
-                delimiter = self._detect_delimiter_manually(lines[0])
-            
-            csv_reader = csv.reader(StringIO(content), delimiter=delimiter)
-            headers = next(csv_reader)
-            
-            try:
-                first_row = next(csv_reader)
-            except StopIteration:
-                return [PropertyInfo(h.strip(), PropertyInfo.DATA_TYPE_TEXT) for h in headers if h.strip()]
-            
-            properties = []
-            for i, header in enumerate(headers):
-                header = header.strip()
-                if not header:
-                    continue
-                
-                value = first_row[i] if i < len(first_row) else ''
-                data_type = self._detect_type(value)
-                properties.append(PropertyInfo(header, data_type))
-            
-            return properties
-        except Exception as e:
-            print(f"Error extracting CSV properties: {e}")
+        content = content.lstrip('\ufeff')
+        delimiter = self._detect_delimiter(content)
+        csv_reader = csv.reader(StringIO(content, newline=''), delimiter=delimiter)
+        headers = next(csv_reader, [])
+        if not headers:
             return []
-    
-    def _detect_delimiter_manually(self, first_line: str) -> str:
-        """Manually detect delimiter by counting occurrences of common separators."""
-        delimiters = [',', ';', '\t', '|', ':']
-        delimiter_counts = {d: first_line.count(d) for d in delimiters}
-        
-        # Return delimiter with highest count (if > 0)
-        max_delimiter = max(delimiter_counts, key=delimiter_counts.get)
-        if delimiter_counts[max_delimiter] > 0:
-            return max_delimiter
-        
-        # Default to comma
-        return ','
+
+        column_samples = [[] for _ in headers]
+        sampled_rows = 0
+        for row in csv_reader:
+            if not any(value.strip() for value in row):
+                continue
+            for index, values in enumerate(column_samples):
+                values.append(row[index] if index < len(row) else '')
+            sampled_rows += 1
+            if sampled_rows >= self.MAX_SAMPLE_ROWS:
+                break
+
+        properties = []
+        for header, values in zip(headers, column_samples):
+            header = header.lstrip('\ufeff').strip()
+            if header:
+                properties.append(
+                    PropertyInfo(header, self._detect_type_from_samples(values))
+                )
+        return properties
+
+    def _detect_delimiter(self, content: str) -> str:
+        sample = content[:8192]
+        try:
+            return csv.Sniffer().sniff(sample, delimiters=''.join(self.DELIMITERS)).delimiter
+        except csv.Error:
+            best_delimiter = ','
+            best_score = (0, 0)
+            for delimiter in self.DELIMITERS:
+                rows = csv.reader(StringIO(sample, newline=''), delimiter=delimiter)
+                widths = [len(row) for row in rows if row]
+                multi_column_widths = [width for width in widths if width > 1]
+                if not multi_column_widths:
+                    continue
+                width = max(
+                    set(multi_column_widths),
+                    key=lambda candidate: (
+                        multi_column_widths.count(candidate),
+                        candidate,
+                    ),
+                )
+                score = (multi_column_widths.count(width), width)
+                if score > best_score:
+                    best_delimiter = delimiter
+                    best_score = score
+            return best_delimiter
 
 
 class JSONExtractionStrategy(PropertyExtractionStrategy):
+    MAX_SAMPLE_RECORDS = 100
+    MAX_DEPTH = 2
     
     def extract_properties(self, content: str) -> List[PropertyInfo]:
-        try:
-            data = json.loads(content)
-            
-            if isinstance(data, list):
-                if not data or not isinstance(data[0], dict):
-                    return []
-                data = data[0]
-            
-            if isinstance(data, dict):
-                properties_dict = {}
-                self._extract_recursive(data, properties_dict, current_depth=0, max_depth=2)
-                return list(properties_dict.values())
-            
+        data = json.loads(content)
+        if isinstance(data, dict):
+            records = [data]
+        elif isinstance(data, list):
+            records = [
+                item for item in data
+                if isinstance(item, dict)
+            ][:self.MAX_SAMPLE_RECORDS]
+        else:
             return []
-        except Exception as e:
-            print(f"Error extracting JSON properties: {e}")
-            return []
-    
-    def _extract_recursive(self, obj: Any, properties_dict: Dict[str, PropertyInfo], current_depth: int, max_depth: int):
-        if current_depth > max_depth:
+
+        samples_by_name: Dict[str, List[Any]] = {}
+        for record in records:
+            self._collect_samples(record, samples_by_name, current_depth=0)
+
+        return [
+            PropertyInfo(name, self._detect_type_from_samples(values))
+            for name, values in samples_by_name.items()
+        ]
+
+    def _collect_samples(
+        self,
+        obj: Any,
+        samples_by_name: Dict[str, List[Any]],
+        current_depth: int,
+    ) -> None:
+        if current_depth > self.MAX_DEPTH:
             return
-        
+
         if isinstance(obj, dict):
             for key, value in obj.items():
                 formatted_name = self._format_property_name(key)
-                
-                if formatted_name and formatted_name not in properties_dict:
-                    data_type = self._detect_type(value)
-                    properties_dict[formatted_name] = PropertyInfo(formatted_name, data_type)
-                
-                if current_depth < max_depth:
+                if formatted_name:
+                    samples_by_name.setdefault(formatted_name, []).append(value)
+
+                if current_depth < self.MAX_DEPTH:
                     if isinstance(value, dict):
-                        self._extract_recursive(value, properties_dict, current_depth + 1, max_depth)
-                    elif isinstance(value, list) and value:
-                        if isinstance(value[0], dict):
-                            self._extract_recursive(value[0], properties_dict, current_depth + 1, max_depth)
-        
-        elif isinstance(obj, list) and obj:
-            if isinstance(obj[0], dict):
-                self._extract_recursive(obj[0], properties_dict, current_depth, max_depth)
+                        self._collect_samples(value, samples_by_name, current_depth + 1)
+                    elif isinstance(value, list):
+                        for item in value[:self.MAX_SAMPLE_RECORDS]:
+                            if isinstance(item, dict):
+                                self._collect_samples(
+                                    item,
+                                    samples_by_name,
+                                    current_depth + 1,
+                                )
     
     def _format_property_name(self, name: str) -> str:
         if not name:
             return ''
         return name.replace('_', ' ').replace('-', ' ').strip()
+
+
+def _extract_rdf_properties(
+    strategy: PropertyExtractionStrategy,
+    content: str,
+    rdf_format: str,
+) -> List[PropertyInfo]:
+    graph = Graph()
+    graph.parse(data=content, format=rdf_format)
+
+    samples_by_name: Dict[str, List[Any]] = {}
+    for _, predicate, value in graph:
+        try:
+            _, local_name = split_uri(str(predicate))
+        except ValueError:
+            local_name = re.split(r'[/#:]', str(predicate))[-1]
+        property_name = local_name.replace('_', ' ').replace('-', ' ').strip()
+        if not property_name or isinstance(value, BNode):
+            continue
+
+        if isinstance(value, Literal):
+            value = value.toPython()
+            if isinstance(value, Literal):
+                value = str(value)
+        else:
+            value = str(value)
+
+        samples = samples_by_name.setdefault(property_name, [])
+        if len(samples) < 100:
+            samples.append(value)
+
+    return [
+        PropertyInfo(name, strategy._detect_type_from_samples(values))
+        for name, values in samples_by_name.items()
+    ]
 
 
 class RDFXMLExtractionStrategy(PropertyExtractionStrategy):
-    
     def extract_properties(self, content: str) -> List[PropertyInfo]:
-        try:
-            properties = {}
-            
-            predicate_pattern = r'<([a-zA-Z0-9_-]+):([a-zA-Z0-9_-]+)[^>]*>([^<]*)<'
-            
-            sample_content = content[:10000] if len(content) > 10000 else content
-            
-            for match in re.finditer(predicate_pattern, sample_content):
-                namespace = match.group(1)
-                predicate = match.group(2)
-                value = match.group(3).strip()
-                
-                if namespace.lower() == 'rdf' and predicate in ['RDF', 'Description', 'Bag', 'Seq']:
-                    continue
-                
-                prop_name = self._format_property_name(predicate)
-                
-                if value and prop_name not in properties:
-                    data_type = self._detect_type(value)
-                    properties[prop_name] = PropertyInfo(prop_name, data_type)
-                elif prop_name not in properties:
-                    properties[prop_name] = PropertyInfo(prop_name, PropertyInfo.DATA_TYPE_TEXT)
-            
-            return list(properties.values())
-        except Exception as e:
-            print(f"Error extracting RDF/XML properties: {e}")
-            return []
-    
-    def _format_property_name(self, name: str) -> str:
-        if not name:
-            return ''
-        return name.replace('_', ' ').replace('-', ' ').strip()
+        return _extract_rdf_properties(self, content, 'xml')
 
 
 class RDFTurtleExtractionStrategy(PropertyExtractionStrategy):
-    
     def extract_properties(self, content: str) -> List[PropertyInfo]:
-        try:
-            properties = {}
-            
-            sample_content = content[:10000] if len(content) > 10000 else content
-            
-            literal_pattern = r'([a-zA-Z0-9_-]+):([a-zA-Z0-9_-]+)\s+["\']([^"\']*)["\']'
-            
-            for match in re.finditer(literal_pattern, sample_content):
-                namespace = match.group(1)
-                predicate = match.group(2)
-                value = match.group(3).strip()
-                
-                prop_name = self._format_property_name(predicate)
-                
-                if prop_name not in properties:
-                    data_type = self._detect_type(value)
-                    properties[prop_name] = PropertyInfo(prop_name, data_type)
-            
-            typed_literal_pattern = r'([a-zA-Z0-9_-]+):([a-zA-Z0-9_-]+)\s+"[^"]*"\^\^xsd:(\w+)'
-            
-            for match in re.finditer(typed_literal_pattern, sample_content):
-                namespace = match.group(1)
-                predicate = match.group(2)
-                xsd_type = match.group(3).lower()
-                
-                prop_name = self._format_property_name(predicate)
-                
-                if prop_name not in properties:
-                    if xsd_type in ['date', 'datetime', 'time']:
-                        data_type = PropertyInfo.DATA_TYPE_DATE
-                    elif xsd_type in ['integer', 'decimal', 'double', 'float']:
-                        data_type = PropertyInfo.DATA_TYPE_NUMERIC
-                    elif xsd_type == 'boolean':
-                        data_type = PropertyInfo.DATA_TYPE_BOOLEAN
-                    else:
-                        data_type = PropertyInfo.DATA_TYPE_TEXT
-                    
-                    properties[prop_name] = PropertyInfo(prop_name, data_type)
-            
-            uri_pattern = r'([a-zA-Z0-9_-]+):([a-zA-Z0-9_-]+)\s+<[^>]+>'
-            
-            for match in re.finditer(uri_pattern, sample_content):
-                namespace = match.group(1)
-                predicate = match.group(2)
-                
-                prop_name = self._format_property_name(predicate)
-                
-                if prop_name not in properties:
-                    properties[prop_name] = PropertyInfo(prop_name, PropertyInfo.DATA_TYPE_TEXT)
-            
-            return list(properties.values())
-        except Exception as e:
-            print(f"Error extracting Turtle properties: {e}")
-            return []
-    
-    def _format_property_name(self, name: str) -> str:
-        if not name:
-            return ''
-        return name.replace('_', ' ').replace('-', ' ').strip()
+        return _extract_rdf_properties(self, content, 'turtle')

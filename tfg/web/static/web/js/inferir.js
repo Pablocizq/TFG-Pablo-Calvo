@@ -23,7 +23,8 @@
             palabras_clave: null,
             extension_temporal: null,
             extension_espacial: null
-        }
+        },
+        datasetFiles: []
     };
 
     const alerta = document.getElementById('alerta');
@@ -32,6 +33,8 @@
     const inferirBtn = document.getElementById('inferir-btn');
     const resultadoPanel = document.getElementById('resultado-panel');
     const resultadoJson = document.getElementById('resultado-json');
+    const fallbackOption = document.getElementById('fallback-option');
+    const fallbackCheckbox = document.getElementById('infer-without-properties');
 
     function getCSRFToken() {
         const cookie = document.cookie.split('; ').find(row => row.startsWith('csrftoken='));
@@ -40,24 +43,36 @@
 
     async function init() {
         const datasetRaw = sessionStorage.getItem('datasetFiles');
-
-        if (!datasetRaw) {
-            showAlert('No encontramos ficheros cargados. Vuelve a «Crear conjunto» y selecciona tus datos antes de inferir.');
-            disableInterface();
-            return;
-        }
+        const urlParams = new URLSearchParams(window.location.search);
 
         try {
-            const datasetFiles = JSON.parse(datasetRaw);
-            await extractProperties(datasetFiles);
+            if (datasetRaw) {
+                const datasetFiles = JSON.parse(datasetRaw);
+                if (Array.isArray(datasetFiles) && datasetFiles.length > 0) {
+                    await extractProperties(datasetFiles);
+                    return;
+                }
+            }
+
+            const dataUrl = urlParams.get('data_url');
+            if (dataUrl) {
+                await extractProperties([], {
+                    data_url: dataUrl,
+                    format: urlParams.get('formato') || ''
+                });
+                return;
+            }
+
+            showAlert('No encontramos ficheros ni una URL de datos para inferir. Vuelve a «Crear conjunto» y selecciona tus datos.');
+            disableInterface();
         } catch (error) {
-            consoleError('Error parsing dataset files:', error);
+            console.error('Error parsing dataset files:', error);
             showAlert('Error al procesar los archivos cargados.');
             disableInterface();
         }
     }
 
-    async function extractProperties(files) {
+    async function extractProperties(files, source = {}) {
         try {
             const response = await fetch('/api/extract-properties/', {
                 method: 'POST',
@@ -65,15 +80,17 @@
                     'Content-Type': 'application/json',
                     'X-CSRFToken': getCSRFToken()
                 },
-                body: JSON.stringify({ files })
+                body: JSON.stringify({ files, ...source })
             });
 
             if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
+                const errorData = await response.json();
+                throw new Error(errorData.error || `Error HTTP ${response.status}`);
             }
 
             const data = await response.json();
 
+            state.datasetFiles = data.source_file ? [data.source_file] : files;
             state.allProperties = data.properties;
             state.groupedProperties = data.grouped;
 
@@ -84,31 +101,49 @@
             renderInterface();
         } catch (error) {
             console.error('Error extracting properties:', error);
-            showAlert('No pudimos identificar propiedades en los datos cargados. Comprueba que el formato sea JSON, CSV, RDF-Turtle o RDF-XML.');
+            showAlert(`No pudimos cargar o analizar los datos: ${error.message}`);
             disableInterface();
         }
     }
 
     function renderInterface() {
         if (!state.allProperties.length) {
-            showAlert('No se detectaron propiedades en los archivos cargados.');
-            disableInterface();
+            showAlert('No se detectaron propiedades en los datos. Puedes pedir una inferencia general basada en el contenido recibido.');
+            propertiesContainer.innerHTML = '<p class="placeholder">No se detectaron propiedades que puedan asignarse a los metadatos.</p>';
+            document.getElementById('assignments-description').textContent =
+                'No hay propiedades que asignar. Puedes editar el prompt de cualquiera de los seis metadatos antes de iniciar la inferencia general.';
+            renderMetadataAssignments();
+            if (fallbackOption && state.datasetFiles.length > 0) {
+                fallbackOption.hidden = false;
+                inferirBtn.disabled = true;
+            } else {
+                disableInterface();
+            }
             return;
         }
 
+        if (fallbackOption) fallbackOption.hidden = true;
         hideAlert();
+        document.getElementById('assignments-description').textContent =
+            'Hemos pre-asignado algunas propiedades automáticamente. Haz clic en las propiedades de arriba para añadir más, o usa el botón × para quitar las que no necesites.';
         renderGroupedProperties();
         renderMetadataAssignments();
         inferirBtn.disabled = false;
     }
 
+    if (fallbackCheckbox) {
+        fallbackCheckbox.addEventListener('change', () => {
+            inferirBtn.disabled = !fallbackCheckbox.checked;
+        });
+    }
+
     function renderGroupedProperties() {
         const typeLabels = {
-            text: { label: 'Texto', icon: '📝', color: '#0ea5e9' },
-            numeric: { label: 'Numérico', icon: '🔢', color: '#8b5cf6' },
-            date: { label: 'Fecha', icon: '📅', color: '#10b981' },
-            coordinates: { label: 'Coordenadas', icon: '🗺️', color: '#f59e0b' },
-            boolean: { label: 'Booleano', icon: '✓', color: '#ec4899' }
+            text: { label: 'Texto', color: '#3b82f6' },
+            numeric: { label: 'Numérico', color: '#6366f1' },
+            date: { label: 'Fecha', color: '#10b981' },
+            coordinates: { label: 'Coordenadas', color: '#f59e0b' },
+            boolean: { label: 'Booleano', color: '#ec4899' }
         };
 
         propertiesContainer.innerHTML = '';
@@ -121,7 +156,6 @@
             section.className = 'property-type-section';
             section.innerHTML = `
                 <div class="type-header" style="border-left-color: ${typeInfo.color}">
-                    <span class="type-icon">${typeInfo.icon}</span>
                     <h3>${typeInfo.label}</h3>
                     <span class="type-count">${properties.length}</span>
                 </div>
@@ -168,11 +202,9 @@
                         `).join('')
                 }
                 </div>
-                ${assigned.length > 0 ? `
-                    <button class="edit-prompt-btn" data-field="${campo.id}">
-                        ✏️ Editar prompt de IA
-                    </button>
-                ` : ''}
+                <button class="edit-prompt-btn" type="button" data-field="${campo.id}">
+                    Editar prompt
+                </button>
             `;
 
             metadataAssignmentsContainer.appendChild(section);
@@ -262,7 +294,7 @@
 
     function getDefaultPromptForField(fieldId) {
         const prompts = {
-            titulo: `Analiza el siguiente contenido de datos y genera un título descriptivo y conciso (máximo 20 palabras) que resuma de qué trata este conjunto de datos.
+            titulo: `Analiza el siguiente contenido de datos y genera un título descriptivo y conciso (máximo 20 palabras y 100 caracteres) que resuma de qué trata este conjunto de datos.
 
 Responde SOLO con el título, sin explicaciones adicionales, sin comillas, sin puntos finales.
 
@@ -335,12 +367,12 @@ Contenido del archivo:
         modal.className = 'prompt-editor-modal';
         modal.innerHTML = `
             <div class="modal-content prompt-modal-content">
-                <h3>✏️ Editar Prompt de IA - ${campo ? campo.nombre : fieldId}</h3>
+                <h3>Editar prompt de IA - ${campo ? campo.nombre : fieldId}</h3>
                 <p class="prompt-description">Personaliza el prompt que se enviará a la IA para generar <strong>${campo ? campo.nombre.toLowerCase() : fieldId}</strong>. Usa <code>{file_content}</code> donde quieras que se inserte el contenido del archivo.</p>
-                <textarea class="prompt-textarea" rows="12">${currentPrompt}</textarea>
+                <textarea class="prompt-textarea" rows="12"></textarea>
                 <div class="prompt-modal-actions">
                     <button class="btn secundario prompt-cancel">Cancelar</button>
-                    <button class="btn primario prompt-save">💾 Guardar prompt</button>
+                    <button class="btn primario prompt-save">Guardar prompt</button>
                 </div>
             </div>
         `;
@@ -348,6 +380,7 @@ Contenido del archivo:
         document.body.appendChild(modal);
 
         const textarea = modal.querySelector('.prompt-textarea');
+        textarea.value = currentPrompt;
         const saveBtn = modal.querySelector('.prompt-save');
         const cancelBtn = modal.querySelector('.prompt-cancel');
 
@@ -389,17 +422,17 @@ Contenido del archivo:
 
         // Obtener parámetros de URL para redirigir correctamente
         const urlParams = new URLSearchParams(window.location.search);
-        const name = urlParams.get('name') || '';
-        const formato = urlParams.get('formato') || '';
-        const metadataUrl = urlParams.get('metadata_url') || '';
-
-        // Construir URL de metadatos
-        const metadatosUrl = `/metadatos/?name=${encodeURIComponent(name)}&formato=${encodeURIComponent(formato)}&metadata_url=${encodeURIComponent(metadataUrl)}`;
-
-        // Obtener archivos de sessionStorage
-        const datasetFiles = JSON.parse(sessionStorage.getItem('datasetFiles'));
+        const returnParams = new URLSearchParams({
+            name: urlParams.get('name') || '',
+            data_url: urlParams.get('data_url') || '',
+            formato: urlParams.get('formato') || '',
+            metadata_url: urlParams.get('metadata_url') || '',
+            metadata_source: urlParams.get('metadata_source') || ''
+        });
+        const metadatosUrl = `/metadatos/?${returnParams.toString()}`;
+        const datasetFiles = state.datasetFiles;
         if (!datasetFiles || datasetFiles.length === 0) {
-            inferirBtn.textContent = '⚠️ No se encontraron archivos';
+            inferirBtn.textContent = 'No se encontraron archivos';
             setTimeout(() => {
                 inferirBtn.disabled = false;
                 inferirBtn.textContent = 'Inferir metadatos';
@@ -407,13 +440,24 @@ Contenido del archivo:
             return;
         }
 
-        // Campos a generar (solo los que tienen propiedades asignadas)
-        const fieldsToGenerate = Object.keys(result);
+        const inferWithoutProperties = Boolean(
+            state.allProperties.length === 0 && fallbackCheckbox && fallbackCheckbox.checked
+        );
+        const campos = JSON.parse(document.getElementById('campos-data').textContent || '[]');
+        const fieldsToGenerate = inferWithoutProperties
+            ? campos.map(campo => campo.id)
+            : Object.keys(result);
+        if (fieldsToGenerate.length === 0) {
+            showAlert('Selecciona al menos una propiedad para inferir metadatos.');
+            inferirBtn.disabled = false;
+            return;
+        }
         const generatedMetadata = {};
         const errors = [];
 
         // Obtener el modelo seleccionado
-        const selectedModel = document.getElementById('ai-model-select')?.value || 'gemini-2.5-flash-lite';
+        const selectedModel = document.getElementById('ai-model-select')?.value || 'gemini-3.5-flash-lite';
+        let activeModel = selectedModel;
 
         // Función para generar un metadato
         const generateMetadata = async (fieldId) => {
@@ -422,7 +466,8 @@ Contenido del archivo:
                     files: datasetFiles,
                     selectedProperties: result,
                     field_id: fieldId,
-                    ai_model: selectedModel
+                    ai_model: activeModel,
+                    infer_without_properties: inferWithoutProperties
                 };
 
                 // Si hay un prompt personalizado para este campo, incluirlo
@@ -448,7 +493,12 @@ Contenido del archivo:
 
                 if (data.success && data.value) {
                     generatedMetadata[fieldId] = data.value;
-                    return { success: true, fieldId, value: data.value };
+                    return {
+                        success: true,
+                        fieldId,
+                        value: data.value,
+                        modelUsed: data.model_used
+                    };
                 } else {
                     throw new Error('No se pudo generar el metadato: respuesta inesperada de la IA');
                 }
@@ -459,25 +509,25 @@ Contenido del archivo:
             }
         };
 
-        // Generar metadatos secuencialmente
-        for (let i = 0; i < fieldsToGenerate.length; i++) {
-            const fieldId = fieldsToGenerate[i];
-            const campos = JSON.parse(document.getElementById('campos-data').textContent || '[]');
-            const campo = campos.find(c => c.id === fieldId);
-            const fieldName = campo ? campo.nombre : fieldId;
+        const concurrencyLimit = 3;
+        let completedFields = 0;
+        for (let i = 0; i < fieldsToGenerate.length; i += concurrencyLimit) {
+            const batch = fieldsToGenerate.slice(i, i + concurrencyLimit);
+            inferirBtn.textContent =
+                `Generando metadatos... (${completedFields}/${fieldsToGenerate.length})`;
 
-            inferirBtn.textContent = `⏳ Generando ${fieldName}... (${i + 1}/${fieldsToGenerate.length})`;
-
-            const generateResult = await generateMetadata(fieldId);
-
-            if (generateResult.success) {
-                inferirBtn.textContent = `✅ ${fieldName} generado (${i + 1}/${fieldsToGenerate.length})`;
-            } else {
-                inferirBtn.textContent = `⚠️ Error en ${fieldName} (${i + 1}/${fieldsToGenerate.length})`;
+            const results = await Promise.all(batch.map(generateMetadata));
+            const fallbackResult = results.find(
+                result => result.success && result.modelUsed && result.modelUsed !== activeModel
+            );
+            if (fallbackResult) {
+                activeModel = fallbackResult.modelUsed;
             }
-
-            // Pequeña pausa para que el usuario vea el progreso
-            await new Promise(resolve => setTimeout(resolve, 500));
+            completedFields += results.length;
+            const failedFields = results.filter(result => !result.success).length;
+            inferirBtn.textContent = failedFields
+                ? `Lote completado con ${failedFields} error(es) (${completedFields}/${fieldsToGenerate.length})`
+                : `Lote completado (${completedFields}/${fieldsToGenerate.length})`;
         }
 
         // Guardar todos los metadatos generados en sessionStorage
@@ -489,23 +539,23 @@ Contenido del archivo:
 
         // Mostrar resultado
         if (errors.length === 0) {
-            resultadoJson.textContent = `✅ Todos los metadatos generados exitosamente:\n\n${JSON.stringify(generatedMetadata, null, 2)}`;
+            resultadoJson.textContent = `Todos los metadatos se han generado correctamente:\n\n${JSON.stringify(generatedMetadata, null, 2)}`;
             resultadoPanel.hidden = false;
-            inferirBtn.textContent = '✅ Completado. Redirigiendo...';
+            inferirBtn.textContent = 'Completado. Volviendo a metadatos...';
 
             setTimeout(() => {
                 window.location.href = metadatosUrl;
             }, 2000);
         } else if (Object.keys(generatedMetadata).length > 0) {
-            resultadoJson.textContent = `⚠️ Generación parcialmente exitosa:\n\nÉxitos:\n${JSON.stringify(generatedMetadata, null, 2)}\n\nErrores:\n${errors.map(e => `- ${e.fieldId}: ${e.error}`).join('\n')}`;
+            resultadoJson.textContent = `Generación parcial:\n\nCorrectos:\n${JSON.stringify(generatedMetadata, null, 2)}\n\nErrores:\n${errors.map(e => `- ${e.fieldId}: ${e.error}`).join('\n')}`;
             resultadoPanel.hidden = false;
-            inferirBtn.textContent = `⚠️ ${errors.length} error(es). Redirigiendo...`;
+            inferirBtn.textContent = `${errors.length} error(es). Volviendo a metadatos...`;
 
             setTimeout(() => {
                 window.location.href = metadatosUrl;
             }, 3000);
         } else {
-            resultadoJson.textContent = `❌ Error: No se pudo generar ningún metadato:\n\n${errors.map(e => `- ${e.fieldId}: ${e.error}`).join('\n')}`;
+            resultadoJson.textContent = `No se pudo generar ningún metadato:\n\n${errors.map(e => `- ${e.fieldId}: ${e.error}`).join('\n')}`;
             resultadoPanel.hidden = false;
             inferirBtn.disabled = false;
             inferirBtn.textContent = 'Reintentar generación';
@@ -523,6 +573,7 @@ Contenido del archivo:
 
     function disableInterface() {
         inferirBtn.disabled = true;
+        if (fallbackOption) fallbackOption.hidden = true;
         propertiesContainer.innerHTML = '<p class="placeholder">No hay propiedades disponibles</p>';
     }
 

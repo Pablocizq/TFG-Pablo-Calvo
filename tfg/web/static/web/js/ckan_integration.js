@@ -3,37 +3,43 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!ckanBtn) return;
 
     const modalHtml = `
-    <div id="ckan-modal" class="modal-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000; justify-content:center; align-items:center;">
-        <div class="modal-content" style="background:white; padding:2rem; border-radius:8px; width:90%; max-width:500px; max-height:90vh; overflow-y:auto;">
-            <h2>Publicar en CKAN</h2>
+    <div id="ckan-modal" class="ckan-modal-overlay" aria-hidden="true">
+        <section class="ckan-modal" role="dialog" aria-modal="true" aria-labelledby="ckan-modal-title">
+            <h2 id="ckan-modal-title">Publicar en CKAN</h2>
             <div id="ckan-step-1">
-                <label style="display:block; margin-bottom:0.5rem;">Organización:</label>
-                <select id="ckan-org-select" style="width:100%; padding:0.5rem; margin-bottom:1rem;">
+                <div class="ckan-field">
+                    <label for="ckan-org-select">Organización:</label>
+                    <select id="ckan-org-select" class="ckan-input">
                     <option value="">Cargando...</option>
-                </select>
-                <div style="text-align:right; margin-bottom:1rem;">
-                    <button type="button" id="btn-show-create-org" style="background:none; border:none; color:#007bff; cursor:pointer;">+ Nueva Organización</button>
+                    </select>
+                </div>
+                <div class="ckan-org-action">
+                    <button type="button" id="btn-show-create-org" class="ckan-link-btn">Nueva organización</button>
                 </div>
             </div>
             
-            <div id="ckan-step-create-org" style="display:none; margin-bottom:1rem; border:1px solid #eee; padding:1rem;">
+            <div id="ckan-step-create-org" class="ckan-org-form">
                 <h3>Nueva Organización</h3>
-                <label>Nombre:</label>
-                <input type="text" id="new-org-name" style="width:100%; padding:0.5rem; margin-bottom:0.5rem;" placeholder="Ej. Mi Organización">
-                <label>Descripción:</label>
-                <textarea id="new-org-desc" style="width:100%; padding:0.5rem; margin-bottom:0.5rem;" rows="2"></textarea>
-                <div style="text-align:right;">
-                    <button type="button" id="btn-cancel-org" style="margin-right:0.5rem;">Cancelar</button>
-                    <button type="button" id="btn-create-org" style="background:#28a745; color:white; border:none; padding:0.5rem 1rem;">Crear</button>
+                <div class="ckan-field">
+                    <label for="new-org-name">Nombre:</label>
+                    <input type="text" id="new-org-name" class="ckan-input" placeholder="Ej. Mi organización">
+                </div>
+                <div class="ckan-field">
+                    <label for="new-org-desc">Descripción:</label>
+                    <textarea id="new-org-desc" class="ckan-input" rows="2"></textarea>
+                </div>
+                <div class="ckan-org-form-actions">
+                    <button type="button" id="btn-cancel-org" class="ckan-button ckan-button--secondary">Cancelar</button>
+                    <button type="button" id="btn-create-org" class="ckan-button ckan-button--primary">Crear</button>
                 </div>
             </div>
 
-            <div class="modal-actions" style="display:flex; justify-content:flex-end; gap:1rem; margin-top:2rem;">
-                <button type="button" id="btn-close-modal">Cancelar</button>
-                <button type="button" id="btn-confirm-ckan" style="background:#007bff; color:white; border:none; padding:0.5rem 1rem;">Confirmar y Publicar</button>
+            <div class="ckan-modal-actions">
+                <button type="button" id="btn-close-modal" class="ckan-button ckan-button--secondary">Cancelar</button>
+                <button type="button" id="btn-confirm-ckan" class="ckan-button ckan-button--primary">Confirmar y publicar</button>
             </div>
-            <div id="ckan-status" style="margin-top:1rem; text-align:center;"></div>
-        </div>
+            <div id="ckan-status" class="ckan-status" role="status" aria-live="polite"></div>
+        </section>
     </div>
     `;
 
@@ -42,9 +48,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const modal = document.getElementById('ckan-modal');
     const orgSelect = document.getElementById('ckan-org-select');
     const stepCreateOrg = document.getElementById('ckan-step-create-org');
+    const organizationCacheDuration = 60 * 1000;
+    let cachedOrganizations = null;
+    let organizationsCachedAt = 0;
+    let organizationsRequest = null;
 
     document.getElementById('btn-close-modal').addEventListener('click', () => {
         modal.style.display = 'none';
+        modal.setAttribute('aria-hidden', 'true');
         document.getElementById('ckan-status').textContent = '';
     });
 
@@ -58,30 +69,51 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('new-org-desc').value = '';
     });
 
-    async function loadOrganizations() {
-        orgSelect.innerHTML = '<option>Cargando...</option>';
-        try {
-            const res = await fetch('/ckan/proxy/', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-                body: JSON.stringify({ action: 'get_organizations' })
-            });
-            const data = await res.json();
-            if (data.success && data.result) {
-                orgSelect.innerHTML = '<option value="">Selecciona una organización...</option>';
-                data.result.forEach(org => {
-                    const opt = document.createElement('option');
-                    opt.value = org.id;
-                    opt.textContent = org.title || org.name;
-                    orgSelect.appendChild(opt);
-                });
-            } else {
-                orgSelect.innerHTML = '<option value="">Error al cargar</option>';
-            }
-        } catch (e) {
-            console.error(e);
-            orgSelect.innerHTML = '<option value="">Error de conexión</option>';
+    function renderOrganizations(organizations) {
+        orgSelect.innerHTML = '<option value="">Selecciona una organización...</option>';
+        organizations.forEach(org => {
+            const option = document.createElement('option');
+            option.value = org.id;
+            option.textContent = org.title || org.name;
+            orgSelect.appendChild(option);
+        });
+    }
+
+    async function loadOrganizations(forceRefresh = false) {
+        const cacheIsValid = cachedOrganizations
+            && Date.now() - organizationsCachedAt < organizationCacheDuration;
+        if (!forceRefresh && cacheIsValid) {
+            renderOrganizations(cachedOrganizations);
+            return;
         }
+        if (organizationsRequest) {
+            return organizationsRequest;
+        }
+
+        orgSelect.innerHTML = '<option>Cargando...</option>';
+        organizationsRequest = (async () => {
+            try {
+                const res = await fetch('/ckan/proxy/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                    body: JSON.stringify({ action: 'get_organizations' })
+                });
+                const data = await res.json();
+                if (data.success && Array.isArray(data.result)) {
+                    cachedOrganizations = data.result;
+                    organizationsCachedAt = Date.now();
+                    renderOrganizations(cachedOrganizations);
+                } else {
+                    orgSelect.innerHTML = '<option value="">Error al cargar</option>';
+                }
+            } catch (e) {
+                console.error(e);
+                orgSelect.innerHTML = '<option value="">Error de conexión</option>';
+            } finally {
+                organizationsRequest = null;
+            }
+        })();
+        return organizationsRequest;
     }
 
     document.getElementById('btn-create-org').addEventListener('click', async () => {
@@ -98,7 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const data = await res.json();
             if (data.success && data.result) {
                 stepCreateOrg.style.display = 'none';
-                await loadOrganizations();
+                await loadOrganizations(true);
                 orgSelect.value = data.result.id;
             } else {
                 alert('Error al crear organización: ' + (data.error || JSON.stringify(data)));
@@ -111,8 +143,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async function publishToCkan(formData) {
         const statusDiv = document.getElementById('ckan-status');
         statusDiv.textContent = 'Publicando en CKAN...';
-        statusDiv.style.display = 'block';
-        statusDiv.style.color = 'blue';
+        statusDiv.className = 'ckan-status ckan-status--loading';
 
         try {
             const res = await fetch('/ckan/publish/', {
@@ -122,23 +153,30 @@ document.addEventListener('DOMContentLoaded', () => {
             const result = await res.json();
 
             if (result.success) {
-                statusDiv.textContent = '¡Publicado con éxito! ID: ' + (result.ckan_id || 'OK');
-                statusDiv.style.color = 'green';
+                const isEditing = Boolean(formData.get('id_dataset'));
+                const isCkanUpdate = isEditing
+                    && Boolean((formData.get('identificador') || '').trim());
+                const successMessage = isCkanUpdate
+                    ? 'Metadatos actualizados correctamente en CKAN.'
+                    : 'Conjunto publicado correctamente en CKAN.';
+                statusDiv.textContent = successMessage;
+                statusDiv.className = 'ckan-status ckan-status--success';
                 setTimeout(() => {
-                    const isUpdate = window.location.pathname.includes('/editar/');
-                    if (isUpdate) {
-                        window.location.reload();
+                    if (isEditing) {
+                        const url = new URL(window.location.href);
+                        url.searchParams.set('ckan_status', isCkanUpdate ? 'updated' : 'published');
+                        window.location.assign(url);
                     } else {
                         window.location.href = `/inicio/`;
                     }
                 }, 1500);
             } else {
                 statusDiv.textContent = 'Error: ' + (result.error || 'Desconocido');
-                statusDiv.style.color = 'red';
+                statusDiv.className = 'ckan-status ckan-status--error';
             }
         } catch (e) {
             statusDiv.textContent = 'Error de red: ' + e.message;
-            statusDiv.style.color = 'red';
+            statusDiv.className = 'ckan-status ckan-status--error';
         }
     }
 
@@ -164,6 +202,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         modal.style.display = 'none';
+        modal.setAttribute('aria-hidden', 'true');
         await publishToCkan(formData);
     });
 
@@ -171,7 +210,10 @@ document.addEventListener('DOMContentLoaded', () => {
         ckanBtn.addEventListener('click', async () => {
             const form = document.querySelector('.formulario');
             const identificadorInput = form.querySelector('input[name="identificador"]');
-            const hasCkanId = identificadorInput && identificadorInput.value.trim() !== '';
+            const hasLocalDataset = Boolean(form.querySelector('input[name="id_dataset"]')?.value);
+            const hasCkanId = hasLocalDataset
+                && identificadorInput
+                && identificadorInput.value.trim() !== '';
 
             if (hasCkanId) {
                 if (!confirm('¿Seguro que quieres actualizar el dataset en CKAN con los nuevos metadatos?')) {
@@ -187,6 +229,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 await publishToCkan(formData);
             } else {
                 modal.style.display = 'flex';
+                modal.setAttribute('aria-hidden', 'false');
                 await loadOrganizations();
             }
         });

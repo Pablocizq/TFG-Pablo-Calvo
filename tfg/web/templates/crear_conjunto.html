@@ -12,23 +12,29 @@
 <body>
     <header class="header">
         <h1>Crear conjunto de datos</h1>
-        <button class="perfil-btn">👤</button>
+        <a href="{% url 'perfil_usuario' %}" class="perfil-btn" title="Mi perfil" aria-label="Ir al perfil">👤</a>
     </header>
 
     <main class="contenedor">
         <!--method="POST" action="{% url 'crear_conjunto' %}"-->
     <form class="formulario" enctype="multipart/form-data">
             {% csrf_token %}
-            
+
+            <div id="form-error" class="notificacion notificacion-error" role="alert" {% if not error %}hidden{% endif %}>{{ error|default:'' }}</div>
+
+            <div class="campo">
+                <label for="dataset_name">Nombre del conjunto:</label>
+                <input type="text" name="name" id="dataset_name" value="{{ name|default:'' }}" placeholder="Introduce un nombre" class="input-text" required>
+            </div>
+
             <div class="campo">
                 <label>Selecciona tus ficheros:</label>
                 <input type="file" name="dataset_files" class="input-file" multiple>
             </div>
 
             <div class="campo">
-                <label>URL:</label>
-                <!-- El valor de este campo será usado como 'name' en la BD -->
-                <input type="text" name="name" id="dataset_url" placeholder="Introduce una URL" class="input-text">
+                <label for="dataset_url">O introduce la URL de los datos:</label>
+                <input type="url" name="data_url" id="dataset_url" placeholder="https://..." class="input-text">
             </div>
 
             <div class="campo formato">
@@ -52,111 +58,10 @@
             </div>
 
             <div class="botones">
-                <!-- Usamos un enlace con JS para capturar el valor del campo 'name' y
-                     redirigir a la vista 'metadatos' pasando el nombre como query param.
-                     De este modo el formulario NO se envía aquí; se guardará desde
-                     metadatos.html cuando el usuario pulse 'GUARDAR CONJUNTO'. -->
-                <a href="#" id="crear-metadatos" class="btn crear">CREAR METADATOS</a>
+                <a href="#" id="crear-metadatos" class="btn crear" data-url="{% url 'metadatos' %}">CREAR METADATOS</a>
             </div>
         </form>
     </main>
-    <script>
-        (function(){
-            const btn = document.getElementById('crear-metadatos');
-            if(!btn) return;
-            btn.addEventListener('click', function(e){
-                e.preventDefault();
-                const input = document.getElementById('dataset_url');
-                const name = input ? input.value.trim() : '';
-                
-                // Obtener el formato seleccionado
-                const formatoRadio = document.querySelector('input[name="formato"]:checked');
-                const formato = formatoRadio ? formatoRadio.value : '';
-                
-                // Obtener la URL de metadatos
-                const metadataUrlInput = document.querySelector('input[name="metadata_url"]');
-                const metadataUrl = metadataUrlInput ? metadataUrlInput.value.trim() : '';
-
-                const buildTargetUrl = () => {
-                    const base = "{% url 'metadatos' %}";
-                    const params = new URLSearchParams();
-                    if (name) params.append('name', name);
-                    if (formato) params.append('formato', formato);
-                    if (metadataUrl) params.append('metadata_url', metadataUrl);
-                    const qs = params.toString();
-                    return base + (qs ? ('?' + qs) : '');
-                };
-
-                const fileInput = document.querySelector('input[name="metadata_file"]');
-                const file = fileInput && fileInput.files ? fileInput.files[0] : null;
-
-                // Obtener los archivos de datos seleccionados
-                const datasetFilesInput = document.querySelector('input[name="dataset_files"]');
-                const datasetFiles = datasetFilesInput && datasetFilesInput.files ? Array.from(datasetFilesInput.files) : [];
-
-                const redirect = () => {
-                    window.location.href = buildTargetUrl();
-                };
-
-                // Función para guardar archivos en sessionStorage
-                const saveFiles = async () => {
-                    if (datasetFiles.length > 0) {
-                        const filesData = [];
-                        let filesProcessed = 0;
-                        
-                        for (let i = 0; i < datasetFiles.length; i++) {
-                            const file = datasetFiles[i];
-                            const reader = new FileReader();
-                            
-                            await new Promise((resolve, reject) => {
-                                reader.onload = () => {
-                                    filesData.push({
-                                        name: file.name,
-                                        content: reader.result,
-                                        type: file.type,
-                                        size: file.size
-                                    });
-                                    filesProcessed++;
-                                    resolve();
-                                };
-                                reader.onerror = () => {
-                                    filesProcessed++;
-                                    resolve(); // Continuar aunque haya error
-                                };
-                                reader.readAsDataURL(file);
-                            });
-                        }
-                        
-                        if (filesData.length > 0) {
-                            sessionStorage.setItem('datasetFiles', JSON.stringify(filesData));
-                        } else {
-                            sessionStorage.removeItem('datasetFiles');
-                        }
-                    } else {
-                        sessionStorage.removeItem('datasetFiles');
-                    }
-                };
-
-                // Guardar archivos de metadatos
-                if (file) {
-                    const reader = new FileReader();
-                    reader.onload = async () => {
-                        sessionStorage.setItem('metadataFileContent', reader.result || '');
-                        await saveFiles();
-                        redirect();
-                    };
-                    reader.onerror = async () => {
-                        sessionStorage.removeItem('metadataFileContent');
-                        await saveFiles();
-                        redirect();
-                    };
-                    reader.readAsText(file);
-                } else {
-                    sessionStorage.removeItem('metadataFileContent');
-                    saveFiles().then(redirect);
-                }
-            });
-        })();
-    </script>
+    <script src="{% static 'web/js/crear_conjunto.js' %}"></script>
 </body>
 </html>

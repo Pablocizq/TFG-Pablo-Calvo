@@ -1,9 +1,24 @@
 import requests
 import json
 import urllib3
-from django.db import connection
+from ..models import Usuario
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+CKAN_REQUEST_TIMEOUT = (5, 30)
+
+CKAN_DCAT_MANAGED_EXTRA_KEYS = {
+    'dcat_type',
+    'language',
+    'theme',
+    'temporal_start',
+    'temporal_end',
+    'spatial_text',
+    'issued',
+    'modified',
+    'publisher_name',
+}
+
 
 class CkanClient:
     def __init__(self, user_id=1):
@@ -11,12 +26,10 @@ class CkanClient:
         self.api_key = self._get_api_token(user_id)
 
     def _get_api_token(self, user_id):
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT token_ckan FROM usuario WHERE id_usuario = %s", [user_id])
-            row = cursor.fetchone()
-            if row:
-                return row[0]
-        return None
+        return Usuario.objects.filter(pk=user_id).values_list(
+            'token_ckan',
+            flat=True,
+        ).first()
 
     def _post(self, action, data=None, files=None):
         if not self.api_key:
@@ -28,9 +41,22 @@ class CkanClient:
 
         try:
             if files:
-                response = requests.post(url, data=data, files=files, headers=headers, verify=False)
+                response = requests.post(
+                    url,
+                    data=data,
+                    files=files,
+                    headers=headers,
+                    verify=False,
+                    timeout=CKAN_REQUEST_TIMEOUT,
+                )
             else:
-                response = requests.post(url, json=data, headers=headers, verify=False)
+                response = requests.post(
+                    url,
+                    json=data,
+                    headers=headers,
+                    verify=False,
+                    timeout=CKAN_REQUEST_TIMEOUT,
+                )
                 
             response.raise_for_status()
             return response.json()
@@ -58,13 +84,20 @@ class CkanClient:
         return self._post("package_create", data=data)
 
     def update_dataset(self, dataset_id, metadata, organization_id=None):
-        try:
-            current = self._post("package_show", data={"id": dataset_id})
-            data = current.get('result', {})
-        except:
-            data = {}
+        current = self._post("package_show", data={"id": dataset_id})
+        current_dataset = current.get('result')
+        if not isinstance(current_dataset, dict):
+            raise Exception("CKAN package_show returned no dataset.")
 
+        existing_extras = current_dataset.get('extras', [])
+        data = current_dataset.copy()
         data.update(metadata)
+        if 'extras' in metadata:
+            retained_extras = [
+                extra for extra in existing_extras
+                if extra.get('key') not in CKAN_DCAT_MANAGED_EXTRA_KEYS
+            ]
+            data['extras'] = retained_extras + metadata['extras']
         data['id'] = dataset_id
         if organization_id:
             data['owner_org'] = organization_id
@@ -82,6 +115,41 @@ class CkanClient:
             'upload': (filename, file_obj)
         }
         return self._post("resource_create", data=data, files=files)
+
+    def resource_upsert_url(self, dataset_id, url, file_format="", description=""):
+        response = self._post("package_show", data={"id": dataset_id})
+        dataset = response.get("result")
+        if not isinstance(dataset, dict):
+            raise Exception("CKAN package_show returned no dataset.")
+
+        resource = next(
+            (
+                item for item in dataset.get("resources", [])
+                if item.get("url") == url or item.get("name") == "Descarga externa"
+            ),
+            None,
+        )
+        data = {
+            "package_id": dataset_id,
+            "name": "Descarga externa",
+            "url": url,
+            "format": file_format,
+            "description": description,
+        }
+        if resource:
+            data["id"] = resource["id"]
+            return self._post("resource_update", data=data)
+        return self._post("resource_create", data=data)
+
+    def get_dataset_dcat_turtle(self, dataset_id):
+        response = self._post(
+            "dcat_dataset_show",
+            data={"id": dataset_id, "format": "ttl"},
+        )
+        turtle = response.get("result")
+        if not isinstance(turtle, str) or not turtle.strip():
+            raise Exception("CKAN did not return a Turtle representation.")
+        return turtle.encode("utf-8")
 
     def delete_dataset(self, dataset_id):
         return self._post("package_delete", data={"id": dataset_id})

@@ -40,6 +40,8 @@ body {
     text-decoration: none;
     color: inherit;
     transition: transform 0.2s;
+    font-family: inherit;
+    font-weight: 600;
 }
 
 .home-btn:hover,

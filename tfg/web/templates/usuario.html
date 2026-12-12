@@ -46,6 +46,30 @@
                             value="{{ usuario.token_ckan|default:'' }}" placeholder="Introduce tu token de API">
                     </div>
 
+                    <div class="campo">
+                        <label for="gemini_api_key">Clave API de Gemini</label>
+                        <input type="password" id="gemini_api_key" name="gemini_api_key" class="input-text"
+                            autocomplete="off" placeholder="Introduce una clave de Gemini">
+                        {% if gemini_api_key_configured %}
+                        <button type="button" id="gemini-api-key-toggle" class="btn btn-secondary"
+                            data-url="{% url 'reveal_gemini_api_key' %}" aria-controls="gemini_api_key"
+                            aria-pressed="false">Mostrar clave guardada</button>
+                        <small id="gemini-api-key-status" role="status" aria-live="polite">
+                            La clave guardada está oculta. Puedes mostrarla para consultarla o sustituirla.
+                        </small>
+                        {% else %}
+                        <small>
+                            No hay ninguna clave configurada. Se guardará cifrada.
+                        </small>
+                        {% endif %}
+                        {% if gemini_api_key_configured %}
+                        <label>
+                            <input type="checkbox" name="eliminar_clave_gemini">
+                            Eliminar la clave guardada
+                        </label>
+                        {% endif %}
+                    </div>
+
                     <h3>Cambiar Contraseña (opcional)</h3>
 
                     <div class="campo">
@@ -78,7 +102,7 @@
                         <h4>Cerrar Sesión</h4>
                         <p>Cerrar tu sesión actual</p>
                     </div>
-                    <button onclick="confirmLogout()" class="btn btn-secondary">Cerrar Sesión</button>
+                    <button data-action="confirm-logout" class="btn btn-secondary">Cerrar Sesión</button>
                 </div>
 
                 <div class="action-row">
@@ -86,7 +110,7 @@
                         <h4>Eliminar Cuenta</h4>
                         <p>Eliminar permanentemente tu cuenta y todos tus datos</p>
                     </div>
-                    <button onclick="confirmDelete()" class="btn btn-danger">Eliminar Cuenta</button>
+                    <button data-action="confirm-delete" class="btn btn-danger">Eliminar Cuenta</button>
                 </div>
             </div>
 
@@ -102,7 +126,7 @@
     <!-- Modal para confirmar eliminación -->
     <div id="deleteModal" class="modal">
         <div class="modal-content">
-            <h3>⚠️ Confirmar Eliminación de Cuenta</h3>
+            <h3>Confirmar Eliminación de Cuenta</h3>
             <p>Esta acción eliminará permanentemente:</p>
             <ul>
                 <li>Tu cuenta de usuario</li>
@@ -119,7 +143,7 @@
                         class="input-text" required>
                 </div>
                 <div class="modal-buttons">
-                    <button type="button" onclick="closeModal()" class="btn btn-secondary">Cancelar</button>
+                    <button type="button" data-action="close-delete-modal" class="btn btn-secondary">Cancelar</button>
                     <button type="submit" class="btn btn-danger">Sí, Eliminar Mi Cuenta</button>
                 </div>
             </form>
@@ -132,7 +156,7 @@
             <h3>¿Cerrar sesión?</h3>
             <p>¿Estás seguro de que quieres cerrar tu sesión actual?</p>
             <div class="modal-buttons">
-                <button onclick="closeLogoutModal()" class="btn btn-secondary">Cancelar</button>
+                <button data-action="close-logout-modal" class="btn btn-secondary">Cancelar</button>
                 <form method="post" action="{% url 'logout' %}" style="display: inline;">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-danger">Cerrar sesión</button>
@@ -141,36 +165,7 @@
         </div>
     </div>
 
-    <script>
-        function confirmLogout() {
-            document.getElementById('logoutModal').style.display = 'flex';
-        }
-
-        function closeLogoutModal() {
-            document.getElementById('logoutModal').style.display = 'none';
-        }
-
-        function confirmDelete() {
-            document.getElementById('deleteModal').style.display = 'flex';
-        }
-
-        function closeModal() {
-            document.getElementById('deleteModal').style.display = 'none';
-        }
-
-        // Cerrar modales al hacer clic fuera de él
-        window.onclick = function (event) {
-            var deleteModal = document.getElementById('deleteModal');
-            var logoutModal = document.getElementById('logoutModal');
-
-            if (event.target == deleteModal) {
-                closeModal();
-            }
-            if (event.target == logoutModal) {
-                closeLogoutModal();
-            }
-        }
-    </script>
+    <script src="{% static 'web/js/usuario.js' %}"></script>
 </body>
 
 </html>

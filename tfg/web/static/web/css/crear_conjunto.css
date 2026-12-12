@@ -26,12 +26,16 @@ body {
 .perfil-btn {
     background: none;
     border: none;
+    color: inherit;
+    font-family: inherit;
     font-size: 1.5rem;
+    font-weight: 600;
     cursor: pointer;
     position: absolute;
     right: 1.5rem;
     top: 50%;
     transform: translateY(-50%);
+    text-decoration: none;
 }
 
 .contenedor {
@@ -74,6 +78,14 @@ label {
 
 .input-text:focus {
     border-color: #3b82f6;
+}
+
+#form-error {
+    color: #b91c1c;
+    background-color: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
 }
 
 .formato .opciones {
