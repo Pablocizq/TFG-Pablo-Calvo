@@ -184,11 +184,22 @@ def perfil_usuario(request):
         return redirect('login')
 
     gemini_api_key_configured = bool(usuario.gemini_api_key)
+    gemini_api_key_value = ''
+    gemini_api_key_error = None
+    if gemini_api_key_configured:
+        try:
+            gemini_api_key_value = _decrypt_gemini_api_key(usuario.gemini_api_key)
+        except GeminiApiKeyDecryptionError:
+            gemini_api_key_error = (
+                'No se pudo descifrar tu clave de Gemini. Sustitúyela desde el perfil.'
+            )
     
     if request.method == 'POST':
         nombre = request.POST.get('nombre', '').strip()
         token_ckan = request.POST.get('token_ckan', '').strip() or None
         gemini_api_key = request.POST.get('gemini_api_key', '').strip()
+        if gemini_api_key:
+            gemini_api_key_value = gemini_api_key
         eliminar_clave_gemini = request.POST.get('eliminar_clave_gemini') == 'on'
         contrasena_actual = request.POST.get('contrasena_actual', '').strip()
         nueva_contrasena = request.POST.get('nueva_contrasena', '').strip()
@@ -206,6 +217,7 @@ def perfil_usuario(request):
             return render(request, 'usuario.html', {
                 'usuario': usuario,
                 'gemini_api_key_configured': gemini_api_key_configured,
+                'gemini_api_key': gemini_api_key_value,
                 'error': 'El nombre no puede estar vacío.'
             })
         
@@ -218,6 +230,7 @@ def perfil_usuario(request):
                 return render(request, 'usuario.html', {
                     'usuario': usuario,
                     'gemini_api_key_configured': gemini_api_key_configured,
+                    'gemini_api_key': gemini_api_key_value,
                     'error': 'Debes introducir tu contraseña actual para cambiarla.'
                 })
             
@@ -226,6 +239,7 @@ def perfil_usuario(request):
                 return render(request, 'usuario.html', {
                     'usuario': usuario,
                     'gemini_api_key_configured': gemini_api_key_configured,
+                    'gemini_api_key': gemini_api_key_value,
                     'error': 'La contraseña actual es incorrecta.'
                 })
             
@@ -234,6 +248,7 @@ def perfil_usuario(request):
                 return render(request, 'usuario.html', {
                     'usuario': usuario,
                     'gemini_api_key_configured': gemini_api_key_configured,
+                    'gemini_api_key': gemini_api_key_value,
                     'error': 'Las nuevas contraseñas no coinciden.'
                 })
             
@@ -250,6 +265,7 @@ def perfil_usuario(request):
             return render(request, 'usuario.html', {
                 'usuario': usuario,
                 'gemini_api_key_configured': gemini_api_key_configured,
+                'gemini_api_key': gemini_api_key_value,
                 'error': f'Error al actualizar: {str(e)}'
             })
         
@@ -263,6 +279,8 @@ def perfil_usuario(request):
     return render(request, 'usuario.html', {
         'usuario': usuario,
         'gemini_api_key_configured': gemini_api_key_configured,
+        'gemini_api_key': gemini_api_key_value,
+        'error': gemini_api_key_error,
     })
 
 

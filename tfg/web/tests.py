@@ -885,7 +885,7 @@ class GeminiApiKeyTests(SimpleTestCase):
             usuario.save.reset_mock()
 
     @patch('web.views.Usuario.objects.get')
-    def test_profile_does_not_render_saved_key_before_user_requests_it(self, get_user):
+    def test_profile_renders_saved_key_in_password_field(self, get_user):
         stored_key = views._encrypt_gemini_api_key('existing-key')
         get_user.return_value.gemini_api_key = stored_key
         request = RequestFactory().get('/perfil/')
@@ -895,7 +895,8 @@ class GeminiApiKeyTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(stored_key.encode('ascii'), response.content)
-        self.assertNotIn(b'existing-key', response.content)
+        self.assertContains(response, 'type="password" id="gemini_api_key"')
+        self.assertContains(response, 'value="existing-key"')
         self.assertContains(response, 'Mostrar clave guardada')
 
     @patch('web.views.Usuario.objects.get')

@@ -49,7 +49,8 @@
                     <div class="campo">
                         <label for="gemini_api_key">Clave API de Gemini</label>
                         <input type="password" id="gemini_api_key" name="gemini_api_key" class="input-text"
-                            autocomplete="off" placeholder="Introduce una clave de Gemini">
+                            autocomplete="off" value="{{ gemini_api_key }}"
+                            placeholder="Introduce una clave de Gemini">
                         {% if gemini_api_key_configured %}
                         <button type="button" id="gemini-api-key-toggle" class="btn btn-secondary"
                             data-url="{% url 'reveal_gemini_api_key' %}" aria-controls="gemini_api_key"
